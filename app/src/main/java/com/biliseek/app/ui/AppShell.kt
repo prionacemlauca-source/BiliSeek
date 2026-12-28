@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** 四个入口 + 两个 push 型 destination（Player、UP 空间页）。 */
 enum class Destination(val route: String, val label: String) {
-    SEARCH("search", "搜索"),
+    SEARCH("search", "直达"),
     DYNAMIC("dynamic", "动态"),
     LIBRARY("library", "列表"),
     SETTINGS("settings", "设置"),
@@ -441,12 +441,8 @@ fun AppShell(
             bottomBar = {
                 NavigationBar(Modifier.onSizeChanged { navBarHeightPx = it.height }) {
                     Destination.entries.forEach { dest ->
-                        // PLAYER / UP_SPACE / FOLLOWING_LIST 不在底部导航中点击跳转，仅作为 nav destination 存在
-                        if (dest == Destination.PLAYER || dest == Destination.UP_SPACE ||
-                            dest == Destination.FOLLOWING_LIST || dest == Destination.MESSAGES ||
-                            dest == Destination.PRIVATE_CHAT || dest == Destination.MESSAGE_REPLY ||
-                            dest == Destination.MESSAGE_LIKE || dest == Destination.MESSAGE_FOLLOWER
-                        ) return@forEach
+                        // 极简版：底部只保留 BV 直达入口和设置（设置里保留扫码登录）
+                        if (dest != Destination.SEARCH && dest != Destination.SETTINGS) return@forEach
                         NavigationBarItem(
                             selected = currentRoute?.hierarchy?.any { it.route == dest.route } == true,
                             onClick = { openTab(dest) },

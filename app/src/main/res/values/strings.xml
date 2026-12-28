@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BiliSeek</string>
+    <string name="app_name">BiliSeek 直达</string>
     <string name="download_channel_name">下载</string>
     <string name="ai_summary_channel_name">AI 总结</string>
 </resources>

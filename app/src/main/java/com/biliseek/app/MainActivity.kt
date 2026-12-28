@@ -70,6 +70,10 @@ import com.biliseek.core.network.sharedTextFrom
 import com.biliseek.core.network.dto.SearchVideo
 import com.biliseek.core.network.dto.SearchUser
 import com.biliseek.core.player.PresentationMode
+import com.biliseek.core.network.SearchIntent
+import com.biliseek.core.network.avToBv
+import com.biliseek.core.network.parseSearchInput
+import com.biliseek.core.player.PlaybackRequest
 import com.biliseek.designsystem.theme.BiliSeekTheme
 
 /** 队列「撤销」提示的停留时长（docs/10）：与列表移除的撤销提示同一时长，右滑演示气泡里写的秒数也从这里来。 */
@@ -301,6 +305,15 @@ class MainActivity : ComponentActivity() {
                 )
                 // 程序化 tab 切换（如「去设置」→ 设置 tab）。
                 val tabSwitchRequests = remember { MutableSharedFlow<Destination>(extraBufferCapacity = 1) }
+                var pendingOpenPlayerBvid by remember { mutableStateOf<String?>(null) }
+                // BV 直达：等播放器真的拿到这个 BV 后，直接进播放页
+                LaunchedEffect(playback.bvid, pendingOpenPlayerBvid) {
+                    val pending = pendingOpenPlayerBvid
+                    if (pending != null && playback.bvid == pending) {
+                        pendingOpenPlayerBvid = null
+                        tabSwitchRequests.tryEmit(Destination.PLAYER)
+                    }
+                }
                 // UP 空间页导航信号：AppShell 收到后 push UP_SPACE destination。
                 val openUpSpaceRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                 // 栈顶页面（AppShell 回报）：评论弹层点人进 UP 空间时藏起，回到这个页面再显示
@@ -667,169 +680,26 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     searchContent = {
-                        // 外部分享链接会触发搜索：榜单页 / 视频播客不能盖住结果页
-                        LaunchedEffect(search.keyword) {
-                            if (search.keyword.isNotBlank()) {
-                                viewModel.charts.close()
-                                viewModel.remoteLibrary.closePublicFavorite()
-                                viewModel.regions.closeAll()
-                            }
-                        }
-                        val dayDate = dayHistoryDate
-                        val openedChart = chart
-                        val openedPublic = publicFavorite
-                        val openedRegionDetail = regionDetail
-                        if (dayDate != null) {
-                            // 日历史页（M12）：从首页热力图点入，返回手势收起到首页
-                            BackHandler(onBack = viewModel::closeDayHistory)
-                            DayHistoryScreen(
-                                date = dayDate,
-                                view = dayView,
-                                onClose = viewModel::closeDayHistory,
-                                onEntryClick = viewModel::playDayHistoryEntry,
-                            )
-                        } else if (openedChart != null) {
-                            // 榜单页：从首页快捷入口点入，返回手势收起到首页
-                            BackHandler(onBack = viewModel.charts::close)
-                            ChartScreen(
-                                state = openedChart,
-                                onClose = viewModel.charts::close,
-                                onRetry = viewModel.charts::retry,
-                                onItemClick = viewModel.charts::play,
-                                onIssueSelect = viewModel.charts::selectIssue,
-                                videoActions = videoMenuActions,
-                            )
-                        } else if (openedPublic != null) {
-                            // 视频播客：从首页快捷入口点入，只读的收藏夹内容页；返回手势收起到首页
-                            BackHandler(onBack = viewModel.remoteLibrary::closePublicFavorite)
-                            com.biliseek.app.ui.FavoriteDetail(
-                                state = openedPublic,
-                                onClose = viewModel.remoteLibrary::closePublicFavorite,
-                                onTrackClick = viewModel.remoteLibrary::playFavoriteTrack,
-                                onLoadMore = viewModel.remoteLibrary::loadPublicFavoritePage,
-                                onEditFolder = { _, _ -> },
-                                onDeleteFolder = {},
-                                onRemoveTrack = {},
-                                videoActions = videoMenuActions,
-                                readOnly = true,
-                            )
-                        } else if (openedRegionDetail != null) {
-                            // 分区详情：返回回到总览（从总览进来时）或首页（从快捷入口直接进来时）
-                            BackHandler(onBack = viewModel.regions::closeDetail)
-                            com.biliseek.app.ui.RegionDetailScreen(
-                                detail = openedRegionDetail,
-                                lists = regionLists,
-                                settings = regionSettings,
-                                onSettingsChange = viewModel.regions::updateSettings,
-                                onSelectTab = viewModel.regions::selectTab,
-                                onLoadMore = viewModel.regions::loadMore,
-                                onRetry = viewModel.regions::retry,
-                                onItemClick = viewModel.regions::play,
-                                onClose = viewModel.regions::closeDetail,
-                                videoActions = videoMenuActions,
-                            )
-                        } else if (regionOverviewOpen) {
-                            BackHandler(onBack = viewModel.regions::closeOverview)
-                            com.biliseek.app.ui.RegionOverviewScreen(
-                                settings = regionSettings,
-                                onSettingsChange = viewModel.regions::updateSettings,
-                                onOpenSubRegion = viewModel.regions::openDetail,
-                                onClose = viewModel.regions::closeOverview,
-                            )
-                        } else {
-                        // 首页空状态：无搜索、无结果时展示用户自己的行为数据
-                        val showEmptyState = search.items.isEmpty() &&
-                            search.keyword.isBlank() &&
-                            search.error == null &&
-                            !pagePanel.isOpen
-                        SearchScreen(
-                            state = search,
-                            pagePanel = pagePanel,
-                            onKeywordChange = viewModel.search::onKeywordChange,
-                            onSubmit = viewModel.search::submitSearch,
-                            onResultClick = viewModel::onResultClick,
-                            onAddToPlaylist = { viewModel.startSingleAction(it, com.biliseek.app.PendingAction.AddToPlaylist) },
-                            // 加入队列 = 追加到播放队列末尾（多 P 走挑 P 页，默认全选）
-                            onAppendToQueue = { viewModel.startSingleAction(it, com.biliseek.app.PendingAction.AppendToQueue) },
-                            onPlayNext = { viewModel.startSingleAction(it, com.biliseek.app.PendingAction.EnqueueNext) },
-                            onCopyLink = { video -> copyToClipboard(viewModel.videoUrl(video)) },
-                            onShowPages = viewModel::showPages,
-                            onDownload = { viewModel.startSingleAction(it, com.biliseek.app.PendingAction.Download) },
-                            onSummarize = viewModel::summarizeVideo,
-                            onPageSummarize = { viewModel.pageSingleAction(it, com.biliseek.app.PendingAction.Summarize) },
-                            onViewUpOwner = { video ->
-                                viewModel.openUpSpace(
-                                    SearchUser(mid = video.mid, uname = video.author),
-                                )
-                                openUpSpaceRequests.tryEmit(Unit)
-                            },
-                            onLoadMore = viewModel.search::loadMore,
-                            onPageClick = { viewModel.playPage(pagePanel.bvid, it) },
-                            onDismissPages = viewModel::dismissPages,
-                            // 多 P 面板：复选与动作
-                            isPageSelection = pageSelectionActive,
-                            selectedPageCids = selectedPageKeys.mapNotNull { it.toLongOrNull() }.toSet(),
-                            onEnterPageSelection = { viewModel.enterPageSelection(it.cid) },
-                            onTogglePageSelection = viewModel::togglePageSelection,
-                            onSelectAllPages = viewModel::selectAllPages,
-                            onClearPageSelection = viewModel::clearPageSelection,
-                            onExitPageSelection = viewModel::exitPageSelection,
-                            onAddPagesToPlaylist = { viewModel.runPageBatch(com.biliseek.app.PendingAction.AddToPlaylist) },
-                            onAppendPagesToQueue = { viewModel.runPageBatch(com.biliseek.app.PendingAction.AppendToQueue) },
-                            onEnqueuePagesNext = { viewModel.runPageBatch(com.biliseek.app.PendingAction.EnqueueNext) },
-                            onDownloadPages = { viewModel.runPageBatch(com.biliseek.app.PendingAction.Download) },
-                            onPageAddToPlaylist = { viewModel.pageSingleAction(it, com.biliseek.app.PendingAction.AddToPlaylist) },
-                            onPageAppendToQueue = { viewModel.pageSingleAction(it, com.biliseek.app.PendingAction.AppendToQueue) },
-                            onPagePlayNext = { viewModel.pageSingleAction(it, com.biliseek.app.PendingAction.EnqueueNext) },
-                            onPageCopyLink = { copyToClipboard(viewModel.pageVideoUrl(it)) },
-                            onPageDownload = { viewModel.pageSingleAction(it, com.biliseek.app.PendingAction.Download) },
-                            // Ch3 复选模式
-                            isSelectionMode = selectionMode is com.biliseek.app.SelectionMode.On,
-                            selectedBvids = selectedBvids,
-                            onEnterSelection = { viewModel.enterSelectionMode(it.bvid) },
-                            onToggleSelection = viewModel::toggleSelection,
-                            onSelectAll = viewModel::selectAllVisible,
-                            onClearSelection = viewModel::clearSelection,
-                            onExitSelection = viewModel::exitSelectionMode,
-                            onAddSelectionToPlaylist = viewModel::addSelectionToPlaylist,
-                            onAppendSelectionToQueue = viewModel::appendSelectionToQueue,
-                            onEnqueueSelectionNext = viewModel::enqueueSelectionNext,
-                            onDownloadSelection = viewModel::downloadSelection,
-                            isLoggedIn = session.isLoggedIn,
-                            onRetry = viewModel.search::retrySearch,
-                            onOrderChange = { viewModel.search.setSearchFilters(it, search.duration) },
-                            onDurationChange = { viewModel.search.setSearchFilters(search.order, it) },
-                            onModeChange = viewModel.search::setSearchMode,
-                            onUserClick = { user ->
-                                viewModel.openUpSpace(user)
-                                openUpSpaceRequests.tryEmit(Unit)
-                            },
-                            onRetryUser = viewModel.search::retryUserSearch,
-                            onLoadMoreUsers = viewModel.search::loadMoreUsers,
-                            searchHistory = searchHistory,
-                            onHistoryClick = viewModel.search::searchKeyword,
-                            onDeleteHistory = viewModel.search::deleteSearchKeyword,
-                            onClearHistory = viewModel.search::clearSearchHistory,
-                            onAvatarClick = { if (session.isLoggedIn) openOwnSpace() else showLoginHint() },
-                            session = session,
-                            emptyContent = {
-                                if (showEmptyState) {
-                                    HomeEmptyState(
-                                        searchHistory = searchHistory,
-                                        heatmap = heatmap,
-                                        onKeywordClick = viewModel.search::searchKeyword,
-                                        onDeleteKeyword = viewModel.search::deleteSearchKeyword,
-                                        onClearHistory = viewModel.search::clearSearchHistory,
-                                        onDayClick = { date -> viewModel.openDayHistory(date) },
-                                        quickEntries = com.biliseek.app.data.visibleQuickEntries(settings.quickEntries),
-                                        onOpenQuickEntry = viewModel::openQuickEntry,
-                                        // 搜索历史改为聚焦时才弹出，未聚焦首页不直接显示
-                                        showSearchHistory = false,
-                                    )
+                        BvDirectScreen(
+                            onPlay = { raw ->
+                                when (val intent = parseSearchInput(raw)) {
+                                    is SearchIntent.Video -> {
+                                        pendingOpenPlayerBvid = intent.bvid
+                                        viewModel.play(PlaybackRequest.Bili(intent.bvid, title = intent.bvid))
+                                    }
+                                    is SearchIntent.VideoAid -> {
+                                        val bvid = runCatching { avToBv(intent.aid) }.getOrNull()
+                                        if (bvid != null) {
+                                            pendingOpenPlayerBvid = bvid
+                                            viewModel.play(PlaybackRequest.Bili(bvid, title = bvid))
+                                        }
+                                    }
+                                    is SearchIntent.ShortLink -> viewModel.search.handleSharedText(raw)
+                                    is SearchIntent.EraPage -> Unit
+                                    is SearchIntent.Keyword -> Unit
                                 }
                             },
                         )
-                        }
                     },
                     libraryContent = { tab, onTab ->
                         if (summariesOpen) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -193,60 +194,15 @@ fun PlayerScreen(
             )
 
             // 中段占满封面与底部控制块之间的空间；顺序：标题 → 互动栏 → 合集卡片 → 简介行 → 简介预览（填满剩下的高度）。
-            // 正常屏幕不滚动：固定几行按自然高度排，剩下的高度都给简介预览（TopThenFillColumn）。
-            // 屏幕特别矮、固定几行放不下时，它们改成可上下滑、预览拿到 0 高度，不会被挤扁。换视频时整块重建。
-            key(state.bvid) {
-                TopThenFillColumn(
-                    spacing = 8.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    top = {
-                        Text(
-                            state.title.ifBlank { "BiliSeek" },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        VideoActionBar(
-                            state = boundInteraction,
-                            handlers = interactionHandlers,
-                            onOpenFavorite = onOpenAddToList,
-                            onOpenComments = onOpenComments,
-                            onShare = onShare,
-                            activeColor = activeColor,
-                            onSummary = onSummary,
-                            hasSummary = hasSummary,
-                        )
-
-                        boundInteraction?.collection?.let { collection ->
-                            CollectionEntryRow(
-                                collection = collection,
-                                onOpen = { showCollectionSheet = true },
-                            )
-                        }
-
-                        boundInteraction?.let { info ->
-                            VideoDescriptionRow(
-                                desc = info.desc,
-                                viewCount = info.viewCount,
-                                pubDate = info.pubDate,
-                                linkColor = activeColor,
-                                onOpen = { showDescriptionSheet = true },
-                            )
-                        }
-                    },
-                    fill = {
-                        boundInteraction?.takeIf { VideoDescriptionPolicy.shouldShow(it.desc) }?.let { info ->
-                            VideoDescriptionPreview(
-                                desc = info.desc,
-                                onOpen = { showDescriptionSheet = true },
-                            )
-                        }
-                    },
-                )
-            }
+            // 极简播放页：只保留标题和播放控制，互动栏 / 合集 / 简介等入口不显示。
+            Spacer(Modifier.weight(1f))
+            Text(
+                state.title.ifBlank { "BiliSeek" },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             PlayerStatusChips(
                 state = state,
