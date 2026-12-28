@@ -45,15 +45,19 @@ class BiliNetwork private constructor(context: Context) {
         }
         .apply {
             if (BuildConfig.DEBUG) {
-                // 只记请求行 / 状态码 / 耗时（BASIC）：Cookie、Set-Cookie、登录响应体、私信等
-                // 敏感字段不进入 logcat。排查需要正文时临时打开，别长期开。
-                val logger = okhttp3.logging.HttpLoggingInterceptor.Logger { line ->
-                    android.util.Log.d("BiliSeekHttp", line)
+                // 只记「方法 + 固定路径 + 状态码 + 耗时」。
+                // 不记 URL 查询串（含 qrcode_key / csrf 等）、请求头、响应头、正文。
+                addInterceptor { chain ->
+                    val request = chain.request()
+                    val started = System.nanoTime()
+                    val response = chain.proceed(request)
+                    val elapsedMs = (System.nanoTime() - started) / 1_000_000
+                    android.util.Log.d(
+                        "BiliSeekHttp",
+                        "${request.method} ${request.url.encodedPath} -> ${response.code} (${elapsedMs}ms)",
+                    )
+                    response
                 }
-                addInterceptor(
-                    okhttp3.logging.HttpLoggingInterceptor(logger)
-                        .apply { level = okhttp3.logging.HttpLoggingInterceptor.Level.BASIC },
-                )
             }
         }
         .cookieJar(cookieJar)

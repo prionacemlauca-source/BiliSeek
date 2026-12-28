@@ -20,6 +20,7 @@ class SearchInputTest {
     @Test
     fun `分享入口只接受视频类输入`() {
         assertNull(parseVideoSearchIntent("早上好，这条是私人文字"))
+        assertNull(parseVideoSearchIntent("https://www.bilibili.com/blackboard/era/AbCd123.html"))
         assertEquals(
             SearchIntent.Video("BV1GJ411x7h7"),
             parseVideoSearchIntent("【标题】 https://www.bilibili.com/video/BV1GJ411x7h7"),

@@ -78,7 +78,7 @@ class SearchController(
             // av 号本地换算成 BV 号，不为了换算多打一次网络请求
             is SearchIntent.VideoAid -> {
                 val bvid = runCatching { avToBv(intent.aid) }.getOrNull()
-                if (bvid == null) doSearch(raw, page = 1)
+                if (bvid == null) showAvFailure(directPlay)
                 else openVideo(bvid, fallbackKeyword = raw, directPlay = directPlay)
             }
 
@@ -153,10 +153,13 @@ class SearchController(
                         is SearchIntent.Video -> openVideo(resolved.bvid, fallbackKeyword, directPlay)
                         is SearchIntent.VideoAid -> {
                             val bvid = runCatching { avToBv(resolved.aid) }.getOrNull()
-                            if (bvid == null) doSearch(fallbackKeyword, page = 1)
+                            if (bvid == null) showAvFailure(directPlay)
                             else openVideo(bvid, fallbackKeyword, directPlay)
                         }
-                        is SearchIntent.EraPage -> showEraPage(resolved.url)
+                        is SearchIntent.EraPage -> {
+                            // 直达模式只播视频；活动页不当作视频处理。
+                            if (directPlay) showNotVideo(notify = true) else showEraPage(resolved.url)
+                        }
                         else -> showNotVideo(notify = directPlay)
                     }
                 }
@@ -166,6 +169,18 @@ class SearchController(
                     _search.value = _search.value.copy(isLoading = false)
                     onMessage("短链打不开，请稍后再试")
                 }
+        }
+    }
+
+    /** AV 号本地换算失败：只在直达模式提示，不把原文交给搜索接口。 */
+    private fun showAvFailure(directPlay: Boolean) {
+        if (directPlay) {
+            onMessage("这个 av 号解析不了")
+        } else {
+            _search.value = _search.value.copy(
+                isLoading = false,
+                error = SearchError.Unknown("av 号解析失败"),
+            )
         }
     }
 

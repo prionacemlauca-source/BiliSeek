@@ -32,20 +32,25 @@ class BiliCookieJarTest {
         refreshToken = "refresh",
     )
 
-    private fun jar(credentials: BiliCredentials = this.credentials, session: BiliSession = this.session) =
-        BiliCookieJar({ credentials }, { session })
+    private fun jar(
+        credentials: BiliCredentials = this.credentials,
+        session: BiliSession = this.session,
+        clock: () -> Long = System::currentTimeMillis,
+    ) = BiliCookieJar({ credentials }, { session }, clock)
 
     private fun cookie(
         name: String,
         value: String,
         domain: String = "bilibili.com",
         path: String = "/",
+        expiry: Long? = null,
     ) = Cookie.Builder()
         .name(name)
         .value(value)
         .domain(domain)
         .path(path)
         .secure()
+        .apply { if (expiry != null) expiresAt(expiry) }
         .build()
 
     @Test
@@ -113,6 +118,31 @@ class BiliCookieJarTest {
         assertTrue(jar.loadForRequest(api).any { it.name == "theme" })
 
         jar.clear()
+        assertTrue(jar.loadForRequest(api).none { it.name == "theme" })
+    }
+
+    @Test
+    fun `服务器 Cookie 到期后不再发送`() {
+        var now = 1_000_000L
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY, clock = { now })
+        val api = "https://api.bilibili.com/x".toHttpUrl()
+        val cookie = cookie("theme", "abc", expiry = now + 1_000)
+        jar.saveFromResponse(api, listOf(cookie))
+        assertTrue(jar.loadForRequest(api).any { it.name == "theme" })
+
+        now += 1_001
+        assertTrue(jar.loadForRequest(api).none { it.name == "theme" })
+    }
+
+    @Test
+    fun `服务器下发过期 Cookie 时从缓存删除`() {
+        var now = 1_000_000L
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY, clock = { now })
+        val api = "https://api.bilibili.com/x".toHttpUrl()
+        jar.saveFromResponse(api, listOf(cookie("theme", "abc", expiry = now + 60_000)))
+        assertTrue(jar.loadForRequest(api).any { it.name == "theme" })
+
+        jar.saveFromResponse(api, listOf(cookie("theme", "gone", expiry = now)))
         assertTrue(jar.loadForRequest(api).none { it.name == "theme" })
     }
 }

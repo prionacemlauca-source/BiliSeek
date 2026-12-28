@@ -37,6 +37,8 @@ internal class HeaderInterceptor : Interceptor {
 internal class BiliCookieJar(
     private val credentialsProvider: () -> BiliCredentials,
     private val sessionProvider: () -> com.biliseek.core.network.BiliSession,
+    /** 便于单测控制时间；生产用系统时钟。 */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : CookieJar {
 
     private val serverCookies = mutableMapOf<String, Cookie>()
@@ -52,9 +54,15 @@ internal class BiliCookieJar(
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         // 只收 B 站自己的 Set-Cookie；短链、字幕 CDN 等第三方主机下发的 Cookie 一律丢弃。
         if (!url.isBiliCredentialHost()) return
+        val now = clock()
         synchronized(serverCookies) {
             // 同一 Cookie 名可能来自不同域/路径，按 (domain, path, name) 分开存，免得互相覆盖。
-            cookies.forEach { serverCookies["${it.domain}|${it.path}|${it.name}"] = it }
+            cookies.forEach { cookie ->
+                val key = "${cookie.domain}|${cookie.path}|${cookie.name}"
+                // 服务器用过期 Cookie 下发失效指令时，直接从缓存删掉。
+                if (cookie.expiresAt <= now) serverCookies.remove(key)
+                else serverCookies[key] = cookie
+            }
         }
     }
 
@@ -88,11 +96,13 @@ internal class BiliCookieJar(
         put("bili_jct", session.biliJct)
         put("DedeUserID", session.dedeUserId)
 
+        val now = clock()
         synchronized(serverCookies) {
+            serverCookies.values.removeAll { it.expiresAt <= now }
             serverCookies.values.forEach { cookie ->
                 // 账号态已清空时，别再补回内存里的旧账号 Cookie（登出与清理之间的窗口也覆盖）。
                 if (!session.isLoggedIn && cookie.name in ACCOUNT_COOKIE_NAMES) return@forEach
-                // 按 OkHttp 约定筛选：域名、路径、Secure、有效期都由 Cookie.matches 判定。
+                // Cookie.matches 只管域名、路径和 HTTPS；有效期在这里单独判断。
                 if (cookie.matches(url) && result.none { it.name == cookie.name }) result += cookie
             }
         }

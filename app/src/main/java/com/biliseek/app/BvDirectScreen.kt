@@ -25,7 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.biliseek.core.network.SearchIntent
-import com.biliseek.core.network.parseSearchInput
+import com.biliseek.core.network.parseVideoSearchIntent
 
 /**
  * 极简首页：只接受 BV / av / B 站视频链接，识别后直接交给播放器。
@@ -39,7 +39,7 @@ fun BvDirectScreen(onPlay: (String) -> Unit) {
 
     val submit = {
         val raw = text.trim()
-        val parsed = parseSearchInput(raw)
+        val parsed = parseVideoSearchIntent(raw)
         if (parsed is SearchIntent.Video || parsed is SearchIntent.VideoAid || parsed is SearchIntent.ShortLink) {
             error = null
             onPlay(raw)

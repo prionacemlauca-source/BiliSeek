@@ -64,13 +64,14 @@ fun parseSearchInput(raw: String): SearchIntent {
 }
 
 /**
- * 只接受视频类输入（BV / AV / b23.tv 短链 / 活动页），普通文字返回 null。
+ * 只接受视频类输入（BV / AV / b23.tv 短链），普通文字和活动页返回 null。
  *
  * 外部「分享到」与直达首页都用它做入口校验：用户可能误分享私人文字，
- * 这类输入绝不能落进搜索历史或发给搜索接口。
+ * 这类输入绝不能落进搜索历史或发给搜索接口。活动页不是视频，也不接收。
  */
-fun parseVideoSearchIntent(raw: String): SearchIntent? =
-    parseSearchInput(raw).takeUnless { it is SearchIntent.Keyword }
+fun parseVideoSearchIntent(raw: String): SearchIntent? = parseSearchInput(raw).takeUnless {
+    it is SearchIntent.Keyword || it is SearchIntent.EraPage
+}
 
 /**
  * 清洗搜索结果标题。
