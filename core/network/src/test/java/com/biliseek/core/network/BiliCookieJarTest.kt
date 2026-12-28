@@ -87,19 +87,19 @@ class BiliCookieJarTest {
     fun `服务器 Cookie 只在域名和路径都匹配时发送`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()
-        val cookie = cookie("sid", "abc", path = "/x")
+        val cookie = cookie("theme", "abc", path = "/x")
         jar.saveFromResponse(api, listOf(cookie))
 
-        assertTrue(jar.loadForRequest("https://api.bilibili.com/x/1".toHttpUrl()).any { it.name == "sid" })
-        assertFalse(jar.loadForRequest("https://api.bilibili.com/y/1".toHttpUrl()).any { it.name == "sid" })
-        assertFalse(jar.loadForRequest("https://b23.tv/x/1".toHttpUrl()).any { it.name == "sid" })
+        assertTrue(jar.loadForRequest("https://api.bilibili.com/x/1".toHttpUrl()).any { it.name == "theme" })
+        assertFalse(jar.loadForRequest("https://api.bilibili.com/y/1".toHttpUrl()).any { it.name == "theme" })
+        assertFalse(jar.loadForRequest("https://b23.tv/x/1".toHttpUrl()).any { it.name == "theme" })
     }
 
     @Test
     fun `非 B 站主机下发的 Cookie 不进入内存缓存`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val shortLink = "https://b23.tv/AbCd123".toHttpUrl()
-        val cookie = cookie("sid", "abc", domain = "b23.tv")
+        val cookie = cookie("theme", "abc", domain = "b23.tv")
         jar.saveFromResponse(shortLink, listOf(cookie))
         assertTrue(jar.loadForRequest("https://b23.tv/AbCd123".toHttpUrl()).isEmpty())
     }
@@ -108,11 +108,11 @@ class BiliCookieJarTest {
     fun `clear 清掉登出后的服务器 Cookie`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()
-        val cookie = cookie("sid", "abc")
+        val cookie = cookie("theme", "abc")
         jar.saveFromResponse(api, listOf(cookie))
-        assertTrue(jar.loadForRequest(api).any { it.name == "sid" })
+        assertTrue(jar.loadForRequest(api).any { it.name == "theme" })
 
         jar.clear()
-        assertTrue(jar.loadForRequest(api).none { it.name == "sid" })
+        assertTrue(jar.loadForRequest(api).none { it.name == "theme" })
     }
 }
