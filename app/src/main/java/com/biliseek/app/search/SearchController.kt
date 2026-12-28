@@ -15,6 +15,7 @@ import com.biliseek.core.network.SearchPage
 import com.biliseek.core.network.avToBv
 import com.biliseek.core.network.mergeSearchResults
 import com.biliseek.core.network.parseSearchInput
+import com.biliseek.core.network.parseVideoSearchIntent
 import com.biliseek.core.player.PlaybackRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,8 @@ class SearchController(
     private val onNewSearch: () -> Unit = {},
     /** 搜索框里认出活动页（b23 短链展开成活动页、或直接粘贴的网址）：交给榜单页列出里面的视频。 */
     private val openEraPage: (String) -> Unit = {},
+    /** 一次性提示（Toast）；用于分享/短链入口的拒绝与失败，不把原文写进搜索状态。 */
+    private val onMessage: (String) -> Unit = {},
 ) {
     private val _search = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _search.asStateFlow()
@@ -109,7 +112,7 @@ class SearchController(
     /**
      * 拉一次视频详情（播放页本来也要拉的公开接口），在搜索结果里只放这一条：标题、UP 主、时长、播放量都有，
      * 点了和普通结果一样起播（多 P 先挑 P）。在「UP 主」模式下也切回「视频」，结果才看得到。
-     * 拉不到（断网、视频不存在）时退回把原输入当关键词搜索，和短链展不开时一样。
+     * 拉不到（断网、视频不存在）时退回把原输入当关键词搜索。
      */
     private fun showVideoResult(bvid: String, fallbackKeyword: String) {
         onNewSearch()
@@ -138,7 +141,7 @@ class SearchController(
     /**
      * 展开 b23 短链后二次解析：落点是视频就按 [openVideo] 处理，是活动页就列出页面里的视频，
      * 既不是视频也不是活动页就提示「这个链接不是视频」（[SearchError.NotVideo]）。
-     * 展不开（断网、落点不在 B 站域内）时退回关键词搜索：这时它可能就是个正常视频，不能说它不是。
+     * 展不开（断网、落点不在 B 站域内）时只提示失败，**不**拿原文去搜索。
      */
     private fun expandAndOpen(url: String, fallbackKeyword: String, directPlay: Boolean) {
         scope.launch {
@@ -154,12 +157,14 @@ class SearchController(
                             else openVideo(bvid, fallbackKeyword, directPlay)
                         }
                         is SearchIntent.EraPage -> showEraPage(resolved.url)
-                        else -> showNotVideo()
+                        else -> showNotVideo(notify = directPlay)
                     }
                 }
                 .onFailure {
+                    // 展开失败时不能把原始分享文本当关键词搜出去（可能夹带私人的标题/说明）；
+                    // 只提示失败，不写搜索历史、不发搜索请求。
                     _search.value = _search.value.copy(isLoading = false)
-                    doSearch(fallbackKeyword, page = 1)
+                    onMessage("短链打不开，请稍后再试")
                 }
         }
     }
@@ -169,7 +174,7 @@ class SearchController(
      * 旧结果一并清掉——有旧结果时错误只会收窄成列表底部一条，容易漏看；
      * 视频 / UP 主两种搜索模式的面板都要显示。
      */
-    private fun showNotVideo() {
+    private fun showNotVideo(notify: Boolean = false) {
         onNewSearch()
         _search.value = _search.value.copy(
             isLoading = false,
@@ -178,6 +183,8 @@ class SearchController(
             error = SearchError.NotVideo,
             userError = SearchError.NotVideo,
         )
+        // 极简首页没有搜索结果面板，分享进来的非视频链接用 Toast 提示。
+        if (notify) onMessage("这个链接不是视频")
     }
 
     /** 活动页：链接已经「用掉」，清空搜索框回到首页，由榜单页列出页面里的视频。 */
@@ -190,10 +197,17 @@ class SearchController(
      * 接住外部分享：分享过来的视频**直接起播**（用户 2026-10-04 选定；搜索框里输入的才先显示结果）。
      *
      * 分享过来的文本往往是「标题 + 一句吆喝 + 链接」，
-     * [parseSearchInput] 本来就能从中挑出 BV / 短链，直接整段喂进去即可。
+     * [parseSearchInput] 本来就能从中挑出 BV / 短链。先经 [parseVideoSearchIntent] 校验，
+     * 只有视频类输入才继续；普通文字不会进入搜索状态。
      */
     fun handleSharedText(text: String) {
         if (text.isBlank()) return
+        // 分享入口与直达首页同一套校验：只接受视频类输入。
+        // 误分享的普通文字既不进搜索框，也不进历史、不发搜索请求。
+        if (parseVideoSearchIntent(text) == null) {
+            onMessage("只支持 BV 号、av 号或 B 站视频链接")
+            return
+        }
         _search.value = _search.value.copy(keyword = text.trim(), error = null)
         submit(directPlay = true)
     }

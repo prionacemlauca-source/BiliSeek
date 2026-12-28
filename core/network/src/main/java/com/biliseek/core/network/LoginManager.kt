@@ -38,6 +38,8 @@ class LoginManager(
     private val api: BiliApi,
     private val sessionStore: SessionStore,
     private val authGate: AuthGate,
+    /** 清掉网络层内存中的服务器 Cookie。登出 / 失效 / 换账号时调用。 */
+    private val clearSessionCookies: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<LoginState>(LoginState.Idle)
     val state: StateFlow<LoginState> = _state.asStateFlow()
@@ -71,6 +73,8 @@ class LoginManager(
                     val cookies = raw.headers().values("Set-Cookie")
                     val session = parseSessionFromCookies(cookies, data.refreshToken)
                     if (session.isLoggedIn) {
+                        // 换账号：先清掉上一账号在内存里的服务器 Cookie，再写入新会话。
+                        clearSessionCookies()
                         // 登录成功后拉 nav 补用户名与头像（搜索页标题栏要显示）。
                         // 失败不阻塞登录成功——下次启动还会补拉。
                         sessionStore.save(profileOf(session))
@@ -80,7 +84,7 @@ class LoginManager(
                             runCatching { authGate.adoptLoginCredentials(buvids) }
                         }
                         _state.value = LoginState.Success
-                        Log.d(TAG, "登录成功 uid=${session.dedeUserId}")
+                        Log.d(TAG, "登录成功")
                     } else {
                         _state.value = LoginState.Failed("登录响应缺少 SESSDATA")
                     }
@@ -101,6 +105,7 @@ class LoginManager(
 
     suspend fun logout() {
         // 只清账号，保留 buvid / ticket —— 那是设备身份，重种反而更像异常
+        clearSessionCookies()
         sessionStore.clear()
         _state.value = LoginState.Idle
     }
@@ -112,6 +117,7 @@ class LoginManager(
      * 那样登录面板只显示「登录成功」、没有任何按钮；置为 Failed，面板说明原因并给「重试」（重新扫码）。
      */
     internal suspend fun expire() {
+        clearSessionCookies()
         sessionStore.clear()
         _state.value = LoginState.Failed("登录已过期，请重新扫码")
         Log.w(TAG, "passport 确认登录态已失效，已自动登出")

@@ -5,6 +5,7 @@ import com.biliseek.core.network.internal.resolveRetryAction
 import com.biliseek.core.network.internal.shouldRetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,16 @@ class SearchInputTest {
     fun `纯关键词走搜索`() {
         assertEquals(SearchIntent.Keyword("洛天依"), parseSearchInput("洛天依"))
         assertEquals(SearchIntent.Keyword("初音 未来"), parseSearchInput("  初音 未来  "))
+    }
+
+    @Test
+    fun `分享入口只接受视频类输入`() {
+        assertNull(parseVideoSearchIntent("早上好，这条是私人文字"))
+        assertEquals(
+            SearchIntent.Video("BV1GJ411x7h7"),
+            parseVideoSearchIntent("【标题】 https://www.bilibili.com/video/BV1GJ411x7h7"),
+        )
+        assertTrue(parseVideoSearchIntent("https://b23.tv/AbCd123") is SearchIntent.ShortLink)
     }
 
     @Test

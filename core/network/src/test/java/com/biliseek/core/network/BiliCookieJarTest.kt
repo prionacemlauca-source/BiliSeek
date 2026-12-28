@@ -1,0 +1,96 @@
+package com.biliseek.core.network
+
+import com.biliseek.core.network.internal.BiliCookieJar
+import com.biliseek.core.network.internal.BiliCredentials
+import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Cookie 作用域：账号 / 指纹 Cookie 只能发给 B 站自己的 HTTPS 主机。
+ * 全部用内存里的假凭据，不访问真实服务。
+ */
+class BiliCookieJarTest {
+
+    private val credentials = BiliCredentials(
+        buvid3 = "b3",
+        buvid4 = "b4",
+        ticket = "ticket",
+        ticketExpiresAt = 0,
+        wbiImgKey = "img",
+        wbiSubKey = "sub",
+        wbiFetchedAt = 0,
+        activated = true,
+        bNut = "1700000000",
+    )
+    private val session = BiliSession(
+        sessData = "sess",
+        biliJct = "jct",
+        dedeUserId = "10001",
+        refreshToken = "refresh",
+    )
+
+    private fun jar(credentials: BiliCredentials = this.credentials, session: BiliSession = this.session) =
+        BiliCookieJar({ credentials }, { session })
+
+    @Test
+    fun `账号凭据只发给 B 站 HTTPS 主机`() {
+        val jar = jar()
+        val bili = "https://api.bilibili.com/x/web-interface/nav".toHttpUrl()
+        val names = jar.loadForRequest(bili).map { it.name }
+        assertTrue(names.contains("SESSDATA"))
+        assertTrue(names.contains("bili_jct"))
+        assertTrue(names.contains("DedeUserID"))
+
+        // 短链、字幕 CDN、伪造后缀、明文 HTTP 都不带账号 Cookie。
+        assertTrue(jar.loadForRequest("https://b23.tv/AbCd123".toHttpUrl()).isEmpty())
+        assertTrue(jar.loadForRequest("https://aisubtitle.hdslb.com/a.json".toHttpUrl()).isEmpty())
+        assertTrue(jar.loadForRequest("https://bilibili.com.evil.example/x".toHttpUrl()).isEmpty())
+        assertTrue(jar.loadForRequest("https://evilbilibili.com/x".toHttpUrl()).isEmpty())
+        assertTrue(jar.loadForRequest("http://api.bilibili.com/x".toHttpUrl()).isEmpty())
+    }
+
+    @Test
+    fun `未登录时不注入账号 Cookie`() {
+        val names = jar(session = BiliSession.EMPTY)
+            .loadForRequest("https://api.bilibili.com/x".toHttpUrl())
+            .map { it.name }
+        assertFalse(names.contains("SESSDATA"))
+        assertTrue(names.contains("buvid3"))
+    }
+
+    @Test
+    fun `服务器 Cookie 只在域名和路径都匹配时发送`() {
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
+        val api = "https://api.bilibili.com/x".toHttpUrl()
+        val cookie = checkNotNull(Cookie.parse(api, "sid=abc; Domain=.bilibili.com; Path=/x; Secure"))
+        jar.saveFromResponse(api, listOf(cookie))
+
+        assertTrue(jar.loadForRequest("https://api.bilibili.com/x/1".toHttpUrl()).any { it.name == "sid" })
+        assertFalse(jar.loadForRequest("https://api.bilibili.com/y/1".toHttpUrl()).any { it.name == "sid" })
+        assertFalse(jar.loadForRequest("https://b23.tv/x/1".toHttpUrl()).any { it.name == "sid" })
+    }
+
+    @Test
+    fun `非 B 站主机下发的 Cookie 不进入内存缓存`() {
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
+        val shortLink = "https://b23.tv/AbCd123".toHttpUrl()
+        val cookie = checkNotNull(Cookie.parse(shortLink, "sid=abc; Domain=b23.tv; Path=/"))
+        jar.saveFromResponse(shortLink, listOf(cookie))
+        assertTrue(jar.loadForRequest("https://b23.tv/AbCd123".toHttpUrl()).isEmpty())
+    }
+
+    @Test
+    fun `clear 清掉登出后的服务器 Cookie`() {
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
+        val api = "https://api.bilibili.com/x".toHttpUrl()
+        val cookie = checkNotNull(Cookie.parse(api, "sid=abc; Domain=.bilibili.com; Path=/; Secure"))
+        jar.saveFromResponse(api, listOf(cookie))
+        assertTrue(jar.loadForRequest(api).any { it.name == "sid" })
+
+        jar.clear()
+        assertTrue(jar.loadForRequest(api).none { it.name == "sid" })
+    }
+}

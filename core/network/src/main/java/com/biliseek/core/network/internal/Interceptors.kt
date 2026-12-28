@@ -50,12 +50,17 @@ internal class BiliCookieJar(
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        // 只收 B 站自己的 Set-Cookie；短链、字幕 CDN 等第三方主机下发的 Cookie 一律丢弃。
+        if (!url.isBiliCredentialHost()) return
         synchronized(serverCookies) {
-            cookies.forEach { serverCookies[it.name] = it }
+            // 同一 Cookie 名可能来自不同域/路径，按 (domain, path, name) 分开存，免得互相覆盖。
+            cookies.forEach { serverCookies["${it.domain}|${it.path}|${it.name}"] = it }
         }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        // 凭据只发给 B 站自己的 HTTPS 主机。b23.tv 短链解析、hdslb.com 字幕/图片等一律不带。
+        if (!url.isBiliCredentialHost()) return emptyList()
         val credentials = credentialsProvider()
         val result = mutableListOf<Cookie>()
 
@@ -64,6 +69,7 @@ internal class BiliCookieJar(
             result += Cookie.Builder()
                 .domain("bilibili.com")
                 .path("/")
+                .secure()
                 .name(name)
                 .value(value)
                 .build()
@@ -84,9 +90,19 @@ internal class BiliCookieJar(
 
         synchronized(serverCookies) {
             serverCookies.values.forEach { cookie ->
-                if (result.none { it.name == cookie.name }) result += cookie
+                // 按 OkHttp 约定筛选：域名、路径、Secure、有效期都由 Cookie.matches 判定。
+                if (cookie.matches(url) && result.none { it.name == cookie.name }) result += cookie
             }
         }
         return result
     }
+
+    /** 登出 / 登录失效 / 切换账号时清掉服务器下发的 Cookie，避免同一进程里旧凭据残留。 */
+    fun clear() {
+        synchronized(serverCookies) { serverCookies.clear() }
+    }
 }
+
+/** 只把 B 站账号 Cookie 发送给 B 站自己的 HTTPS 主机。 */
+private fun HttpUrl.isBiliCredentialHost(): Boolean =
+    isHttps && (host == "bilibili.com" || host.endsWith(".bilibili.com"))

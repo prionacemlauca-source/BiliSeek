@@ -11,7 +11,6 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPInputStream
 
 /**
  * `:core:network` 的装配入口，也是本模块对外的门面。
@@ -28,6 +27,9 @@ class BiliNetwork private constructor(context: Context) {
 
     val sessionStore: SessionStore = SessionStore(context.applicationContext)
 
+    /** 内存里的服务器下发的 Cookie。登出时必须清掉，避免旧账号凭据在同一进程里继续被携带。 */
+    private val cookieJar = BiliCookieJar({ authGate.current }, { sessionStore.current })
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(HeaderInterceptor())
         // 评论配图上传（multipart）：几 MB 的图在手机网络上，下面默认的读 20 秒 / 写 10 秒不够（10-24 真机超时）。
@@ -43,41 +45,18 @@ class BiliNetwork private constructor(context: Context) {
         }
         .apply {
             if (BuildConfig.DEBUG) {
-                // 应用拦截器：先读取原始 gzip 字节并打日志，再将 body 替换为解压后的明文，
-                // 让后续的 logging 拦截器看到可读的 JSON。
-                addInterceptor { chain ->
-                    val request = chain.request()
-                    val response = chain.proceed(request)
-                    val body = response.body ?: return@addInterceptor response
-                    if (response.header("Content-Encoding")?.lowercase() == "gzip") {
-                        val bufferedSource = body.source()
-                        bufferedSource.request(Long.MAX_VALUE)
-                        val gzippedBytes = bufferedSource.readByteArray()
-                        val plainBytes = GZIPInputStream(gzippedBytes.inputStream()).readBytes()
-                        android.util.Log.d("BiliSeekHttp", "<< compressed " + gzippedBytes.size + "B → " + plainBytes.size + "B")
-                        val plainBody = okhttp3.ResponseBody.create(
-                            body.contentType(), plainBytes
-                        )
-                        response.newBuilder()
-                            .header("Content-Encoding", "identity")
-                            .body(plainBody)
-                            .build()
-                    } else {
-                        response
-                    }
+                // 只记请求行 / 状态码 / 耗时（BASIC）：Cookie、Set-Cookie、登录响应体、私信等
+                // 敏感字段不进入 logcat。排查需要正文时临时打开，别长期开。
+                val logger = okhttp3.logging.HttpLoggingInterceptor.Logger { line ->
+                    android.util.Log.d("BiliSeekHttp", line)
                 }
-                val logLine = okhttp3.logging.HttpLoggingInterceptor.Logger { line -> android.util.Log.d("BiliSeekHttp", line) }
-                val bodyLogger = okhttp3.logging.HttpLoggingInterceptor(logLine)
-                    .apply { level = okhttp3.logging.HttpLoggingInterceptor.Level.BODY }
-                // multipart（评论配图上传）只记请求行和结果：整张图的字节打进 logcat 会把缓冲区冲掉、上传也被拖慢
-                val basicLogger = okhttp3.logging.HttpLoggingInterceptor(logLine)
-                    .apply { level = okhttp3.logging.HttpLoggingInterceptor.Level.BASIC }
-                addInterceptor { chain ->
-                    if (chain.request().body is okhttp3.MultipartBody) basicLogger.intercept(chain) else bodyLogger.intercept(chain)
-                }
+                addInterceptor(
+                    okhttp3.logging.HttpLoggingInterceptor(logger)
+                        .apply { level = okhttp3.logging.HttpLoggingInterceptor.Level.BASIC },
+                )
             }
         }
-        .cookieJar(BiliCookieJar({ authGate.current }, { sessionStore.current }))
+        .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -98,7 +77,7 @@ class BiliNetwork private constructor(context: Context) {
     private val riskCooldown = com.biliseek.core.network.internal.RiskCooldown()
     private val requestThrottle = com.biliseek.core.network.internal.RequestThrottle()
 
-    val loginManager: LoginManager = LoginManager(api, sessionStore, authGate)
+    val loginManager: LoginManager = LoginManager(api, sessionStore, authGate, cookieJar::clear)
 
     val repository: BiliRepository = BiliRepository(
         api, authGate, sessionStore, cookieRefresher, riskCooldown, requestThrottle,
