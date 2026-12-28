@@ -70,7 +70,8 @@ internal class PlayUrlResolver(private val network: BiliNetwork) {
 
     /** 作废这条内容各音质档位的缓存。[cid] 为空（起播第一 P）时连同该稿件的所有分 P 一起作废。 */
     fun invalidate(bvid: String, cid: Long?) {
-        val prefix = if (cid != null) "$bvid:$cid:" else "$bvid:"
+        val effectiveCid = cid?.takeIf { it > 0 }
+        val prefix = if (effectiveCid != null) "$bvid:$effectiveCid:" else "$bvid:"
         cache.keys.removeAll { it.startsWith(prefix) }
     }
 
@@ -141,7 +142,8 @@ internal class PlayUrlResolver(private val network: BiliNetwork) {
     ): DownloadResult {
         val credentials = network.authGate.awaitReady()
 
-        val resolvedCid = cid ?: firstCid(bvid)
+        // cid=0 和 null 都是「未知，取第一个分 P」；不能把 0 当真发给 playurl（会 -400）。
+        val resolvedCid = cid?.takeIf { it > 0 } ?: firstCid(bvid)
         // 音质进 key：不同档位的 manifest 不一样，共用一份会「换了档位没变化」
         val key = "$bvid:$resolvedCid:$quality"
 

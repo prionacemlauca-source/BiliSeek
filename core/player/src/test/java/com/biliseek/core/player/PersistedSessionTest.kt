@@ -33,11 +33,12 @@ class PersistedSessionTest {
     }
 
     @Test
-    fun `cid 为空的请求往返后落为 0`() {
+    fun `cid 为空的请求落盘为 0 但恢复后仍为 null`() {
         val request = sampleRequest().copy(cid = null)
-        val back = PersistedTrack.fromBiliRequest(request).toBiliRequest()
-        // toBiliRequest 永远给出非空 cid（0 表示未定，取流层会补第一个分 P）
-        assertEquals(0L, back.cid)
+        val track = PersistedTrack.fromBiliRequest(request)
+        // 磁盘格式里 0 表示未定；恢复时必须变回 null，否则会把 cid=0 发给 playurl。
+        assertEquals(0L, track.cid)
+        assertEquals(null, track.toBiliRequest().cid)
     }
 
     @Test

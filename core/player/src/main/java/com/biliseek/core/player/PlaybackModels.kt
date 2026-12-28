@@ -336,7 +336,9 @@ data class PersistedTrack(
     /** 转换为 [PlaybackRequest.Bili]，用于恢复播放 */
     fun toBiliRequest() = PlaybackRequest.Bili(
         bvid = bvid,
-        cid = cid,
+        // 持久化用 0 表示「cid 未知」。恢复时必须变回 null，否则取流会把 cid=0 直接发给 playurl，
+        // B 站回 code=-400（关闭应用后从队列点播就是这个路径）。
+        cid = cid.takeIf { it > 0 },
         title = title,
         author = author,
         coverUrl = coverUrl,
