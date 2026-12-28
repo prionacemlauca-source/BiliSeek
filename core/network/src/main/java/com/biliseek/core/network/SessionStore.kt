@@ -90,11 +90,11 @@ class SessionStore internal constructor(
 
     private fun encode(value: String): String {
         if (value.isEmpty()) return ""
-        // Keystore 不可用时不让登录流程直接崩：退回明文，下次成功时再迁移。
+        // Keystore 不可用时宁可不落盘，也不把明文会话写进磁盘；内存里的登录态仍可用到进程结束。
         return runCatching { ENC_PREFIX + cipher.encrypt(value) }
             .getOrElse {
-                Log.w(TAG, "会话字段加密失败，本次以明文保存", it)
-                value
+                Log.w(TAG, "会话字段加密失败，本次不落盘", it)
+                ""
             }
     }
 
