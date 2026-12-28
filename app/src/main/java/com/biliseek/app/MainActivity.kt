@@ -345,19 +345,6 @@ class MainActivity : ComponentActivity() {
                 )
                 // 关注列表页导航信号：AppShell 收到后 push FOLLOWING_LIST destination。
                 val openFollowingListRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-                // 启动 / 从后台返回时刷新未读小红点。
-                // 使用 `androidx.compose.ui.platform.LocalLifecycleOwner`（compose-ui 自带，
-                // 不引入新依赖）；返回 LifecycleOwner 接口，足够 `lifecycle.addObserver` 使用。
-                val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
-                androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                            viewModel.messages.refreshUnreadCount()
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
                 // 「已下载」分区展开态
                 var downloadsOpen by remember { mutableStateOf(false) }
                 var summariesOpen by remember { mutableStateOf(false) }
@@ -496,30 +483,6 @@ class MainActivity : ComponentActivity() {
                 // 动态页按 UP 筛选的提示：选中 / 取消各一条，连点时新的替换上一条（不排队）
                 LaunchedEffect(Unit) {
                     viewModel.dynamics.filterNotice.collect { showReplacingToast(it) }
-                }
-
-                // 已登录且目录从未同步过 → 自动拉一次收藏夹目录（音乐库分区秒开）
-                LaunchedEffect(session.isLoggedIn, favoriteFolders.isEmpty()) {
-                    if (session.isLoggedIn && favoriteFolders.isEmpty() &&
-                        favoriteSync !is com.biliseek.app.SyncState.Syncing &&
-                        favoriteSync !is com.biliseek.app.SyncState.NotLoggedIn
-                    ) {
-                        viewModel.remoteLibrary.syncFavoriteFolders()
-                    }
-                }
-
-                // 已登录且合集列表从未加载过 → 自动拉一次订阅合集列表
-                LaunchedEffect(session.isLoggedIn) {
-                    if (session.isLoggedIn && viewModel.collections.collectedList.value.isEmpty() &&
-                        viewModel.collections.collectedListState.value.isLoading.not()
-                    ) {
-                        viewModel.collections.loadCollectedList(1)
-                    }
-                }
-
-                // 首次进入 / 登录 / 退出也刷新一次未读小红点（LifecycleObserver 只覆盖 ON_RESUME）
-                LaunchedEffect(session.isLoggedIn) {
-                    viewModel.messages.refreshUnreadCount()
                 }
 
                 AppShell(

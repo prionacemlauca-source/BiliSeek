@@ -1355,8 +1355,6 @@ return pages.map { p ->
             settingsStore.load()
             regions.onSettingsLoaded(settingsStore.current.region)
             aiSettings.store.load()
-            // 进程被杀前没做完的总结按断点重新入队
-            summaryManager.resumePending()
             network.sessionStore.load()
             // 登录态加载后再启动风控种植：GenWebTicket 需要 bili_jct 作 csrf（登录态下空 csrf → -111）
             network.authGate.start()
@@ -1368,8 +1366,6 @@ return pages.map { p ->
             // 登录态续期。会话已加载后再查，不阻塞 UI，失败也不打扰用户
             val outcome = network.cookieRefresher.refreshIfNeeded()
             android.util.Log.d("BiliSeekRefresh", "启动时检查登录态续期：$outcome")
-            // 中断的下载任务捞回队列（续传 / 重试）
-            downloadManager.resumePending()
         }
         // 进后台时强制保存播放会话，确保进程被杀前数据已落盘
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -1377,14 +1373,6 @@ return pages.map { p ->
                 connection.saveSession()
             }
         })
-        // 监听登录状态，登录成功后自动刷新动态页关注列表
-        viewModelScope.launch {
-            session.collect { s ->
-                if (s.isLoggedIn) {
-                    dynamics.initDynamic(forceRefresh = true)
-                }
-            }
-        }
     }
 
     /** content:// 与 file:// 都存在性检查（SAF 走 DocumentsProvider 查询）。 */
