@@ -35,6 +35,19 @@ class BiliCookieJarTest {
     private fun jar(credentials: BiliCredentials = this.credentials, session: BiliSession = this.session) =
         BiliCookieJar({ credentials }, { session })
 
+    private fun cookie(
+        name: String,
+        value: String,
+        domain: String = "bilibili.com",
+        path: String = "/",
+    ) = Cookie.Builder()
+        .name(name)
+        .value(value)
+        .domain(domain)
+        .path(path)
+        .secure()
+        .build()
+
     @Test
     fun `账号凭据只发给 B 站 HTTPS 主机`() {
         val jar = jar()
@@ -65,7 +78,7 @@ class BiliCookieJarTest {
     fun `账号态清空后内存里的旧账号 Cookie 不再补回`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()
-        val old = checkNotNull(Cookie.parse(api, "SESSDATA=old; Domain=.bilibili.com; Path=/; Secure"))
+        val old = cookie("SESSDATA", "old")
         jar.saveFromResponse(api, listOf(old))
         assertTrue(jar.loadForRequest(api).none { it.name == "SESSDATA" })
     }
@@ -74,7 +87,7 @@ class BiliCookieJarTest {
     fun `服务器 Cookie 只在域名和路径都匹配时发送`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()
-        val cookie = checkNotNull(Cookie.parse(api, "sid=abc; Domain=.bilibili.com; Path=/x; Secure"))
+        val cookie = cookie("sid", "abc", path = "/x")
         jar.saveFromResponse(api, listOf(cookie))
 
         assertTrue(jar.loadForRequest("https://api.bilibili.com/x/1".toHttpUrl()).any { it.name == "sid" })
@@ -86,7 +99,7 @@ class BiliCookieJarTest {
     fun `非 B 站主机下发的 Cookie 不进入内存缓存`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val shortLink = "https://b23.tv/AbCd123".toHttpUrl()
-        val cookie = checkNotNull(Cookie.parse(shortLink, "sid=abc; Domain=b23.tv; Path=/"))
+        val cookie = cookie("sid", "abc", domain = "b23.tv")
         jar.saveFromResponse(shortLink, listOf(cookie))
         assertTrue(jar.loadForRequest("https://b23.tv/AbCd123".toHttpUrl()).isEmpty())
     }
@@ -95,7 +108,7 @@ class BiliCookieJarTest {
     fun `clear 清掉登出后的服务器 Cookie`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()
-        val cookie = checkNotNull(Cookie.parse(api, "sid=abc; Domain=.bilibili.com; Path=/; Secure"))
+        val cookie = cookie("sid", "abc")
         jar.saveFromResponse(api, listOf(cookie))
         assertTrue(jar.loadForRequest(api).any { it.name == "sid" })
 
