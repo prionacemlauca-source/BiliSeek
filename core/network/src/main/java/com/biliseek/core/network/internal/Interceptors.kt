@@ -90,6 +90,8 @@ internal class BiliCookieJar(
 
         synchronized(serverCookies) {
             serverCookies.values.forEach { cookie ->
+                // 账号态已清空时，别再补回内存里的旧账号 Cookie（登出与清理之间的窗口也覆盖）。
+                if (!session.isLoggedIn && cookie.name in ACCOUNT_COOKIE_NAMES) return@forEach
                 // 按 OkHttp 约定筛选：域名、路径、Secure、有效期都由 Cookie.matches 判定。
                 if (cookie.matches(url) && result.none { it.name == cookie.name }) result += cookie
             }
@@ -106,3 +108,11 @@ internal class BiliCookieJar(
 /** 只把 B 站账号 Cookie 发送给 B 站自己的 HTTPS 主机。 */
 private fun HttpUrl.isBiliCredentialHost(): Boolean =
     isHttps && (host == "bilibili.com" || host.endsWith(".bilibili.com"))
+
+private val ACCOUNT_COOKIE_NAMES = setOf(
+    "SESSDATA",
+    "bili_jct",
+    "DedeUserID",
+    "DedeUserID__ckMd5",
+    "sid",
+)

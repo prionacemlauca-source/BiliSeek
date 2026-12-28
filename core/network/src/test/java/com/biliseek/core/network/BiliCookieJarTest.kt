@@ -62,6 +62,15 @@ class BiliCookieJarTest {
     }
 
     @Test
+    fun `账号态清空后内存里的旧账号 Cookie 不再补回`() {
+        val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
+        val api = "https://api.bilibili.com/x".toHttpUrl()
+        val old = checkNotNull(Cookie.parse(api, "SESSDATA=old; Domain=.bilibili.com; Path=/; Secure"))
+        jar.saveFromResponse(api, listOf(old))
+        assertTrue(jar.loadForRequest(api).none { it.name == "SESSDATA" })
+    }
+
+    @Test
     fun `服务器 Cookie 只在域名和路径都匹配时发送`() {
         val jar = jar(credentials = BiliCredentials.EMPTY, session = BiliSession.EMPTY)
         val api = "https://api.bilibili.com/x".toHttpUrl()

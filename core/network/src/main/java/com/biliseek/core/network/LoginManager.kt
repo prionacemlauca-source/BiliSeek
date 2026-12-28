@@ -105,8 +105,8 @@ class LoginManager(
 
     suspend fun logout() {
         // 只清账号，保留 buvid / ticket —— 那是设备身份，重种反而更像异常
-        clearSessionCookies()
         sessionStore.clear()
+        clearSessionCookies()
         _state.value = LoginState.Idle
     }
 
@@ -117,8 +117,8 @@ class LoginManager(
      * 那样登录面板只显示「登录成功」、没有任何按钮；置为 Failed，面板说明原因并给「重试」（重新扫码）。
      */
     internal suspend fun expire() {
-        clearSessionCookies()
         sessionStore.clear()
+        clearSessionCookies()
         _state.value = LoginState.Failed("登录已过期，请重新扫码")
         Log.w(TAG, "passport 确认登录态已失效，已自动登出")
     }
